@@ -259,11 +259,26 @@ class AtticTests(unittest.TestCase):
         """Status reports selection independently and returns nonzero for child failure."""
         self.stub_management()
         attic.write_enabled(["example"])
-        self.run.return_value = 6
-        with contextlib.redirect_stdout(io.StringIO()) as output:
+        with patch.object(attic, "tweak_status", return_value=(6, "installed; timer=active\n")) as status, \
+                contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(attic.main(["status"]), 1)
-        self.assertIn("example: enabled", output.getvalue())
-        self.run.assert_called_once_with("example", ["status"])
+        text = output.getvalue()
+        self.assertIn("example  enabled", text)
+        self.assertIn("  timer: active", text)
+        self.assertIn("status failed (exit 6)", text)
+        self.assertNotIn("\033[", text)  # no colour when stdout is not a terminal
+        status.assert_called_once_with("example")
+
+    def test_status_report_formatting(self):
+        """Semicolon lists split into lines; colour only for known states."""
+        report = ("installed; timer=active; next=Sun 04:00; last=never\n"
+                  "log: journalctl -t attic-x\nslot 1: sdb SER [fault]\nnot installed for this boot\n")
+        self.assertEqual(attic.format_status(report, color=False), [
+            "installed", "timer: active", "next: Sun 04:00", "last: never",
+            "log: journalctl -t attic-x", "slot 1: sdb SER [fault]", "not installed for this boot"])
+        colored = attic.format_status(report, color=True)
+        self.assertIn("\033[32mactive\033[0m", colored[1])
+        self.assertIn("\033[31m[fault]\033[0m", colored[5])
 
     def update_commands(self, codes):
         """Run update with stubbed children and return the commands it started."""

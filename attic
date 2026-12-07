@@ -7,6 +7,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -147,17 +148,71 @@ def update() -> int:
     return 0
 
 
+def tweak_status(name: str) -> tuple[int, str]:
+    """Run a tweak's status and capture its report; errors still go to the terminal."""
+    result = subprocess.run([sys.executable, "-B", str(tweak_path(name)), "status"],
+                            stdout=subprocess.PIPE, text=True)
+    return exit_code(result), result.stdout
+
+
+GREEN, YELLOW, RED, DIM, BOLD = "32", "33", "31", "2", "1"
+# Colour of a whole status value or a [state] in a tweak's report.
+VALUES = {"active": GREEN, "success": GREEN, "ok": GREEN, "up": GREEN, "installed": GREEN,
+          "enabled": GREEN, "never": DIM, "empty": DIM, "disabled": DIM, "inactive": YELLOW,
+          "down": YELLOW, "failed": RED, "fault": RED}
+STATE = re.compile(r"\[([a-z-]+)\]")
+
+
+def paint(text: str, code: str | None, color: bool) -> str:
+    return f"\033[{code}m{text}\033[0m" if color and code else text
+
+
+def format_status(report: str, color: bool) -> list[str]:
+    """Show one fact per line: `a=b; c=d` becomes `a: b` and `c: d`, with coloured values."""
+    lines = []
+    for line in report.splitlines():
+        for part in line.split("; "):
+            key, sep, value = part.partition("=")
+            if not sep and ": " in part and not part.startswith("not "):
+                key, sep, value = part.partition(": ")
+            if not sep:
+                code = (GREEN if part == "installed" else
+                        YELLOW if part.startswith(("not installed", "runtime unavailable")) else
+                        RED if "not effective" in part else None)
+                lines.append(paint(part, code, color))
+                continue
+            if key == "log":
+                lines.append(paint(f"{key}: {value}", DIM, color))
+                continue
+            code = VALUES.get(value)
+            if key == "result" and value != "success":
+                code = RED
+            value = paint(value, code, color) if code else STATE.sub(
+                lambda match: paint(match.group(0), VALUES.get(match.group(1)), color), value)
+            lines.append(f"{paint(key + ':', DIM, color)} {value}")
+    return lines
+
+
 def all_status() -> int:
     enabled = read_enabled()
+    color = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb"
     failed = False
-    for name in sorted(set(discover()) | set(enabled)):
+    for index, name in enumerate(sorted(set(discover()) | set(enabled))):
         activation = "enabled" if name in enabled else "disabled"
-        print(f"{name}: {activation}", flush=True)
+        if index:
+            print()
+        print(f"{paint(name, BOLD, color)}  {paint(activation, VALUES[activation], color)}",
+              flush=True)
         try:
-            if run_tweak(name, ["status"]):
-                failed = True
+            code, report = tweak_status(name)
         except ERRORS as error:
-            print(f"{name}: {error}", file=sys.stderr)
+            print(f"  {paint(str(error), RED, color)}", flush=True)
+            failed = True
+            continue
+        for line in format_status(report, color):
+            print(f"  {line}")
+        if code:
+            print(f"  {paint(f'status failed (exit {code})', RED, color)}", flush=True)
             failed = True
     return int(failed)
 
