@@ -122,3 +122,118 @@ class ConfigTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TimerTests(unittest.TestCase):
+    """Scheduled maintenance units; systemctl is replaced, files go to a temp directory."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.addCleanup(patch.stopall)
+        root = Path(self.temp.name)
+        self.units = root / "units"
+        self.units.mkdir()
+        patch.object(common, "UNITS", self.units).start()
+        patch.object(common, "PERSISTENT", root / "etc").start()
+        patch.object(common, "secure_path").start()
+        self.calls = []
+        self.fail = None
+
+        def run(*args, timeout=60):
+            self.calls.append(args)
+            if self.fail and self.fail in args:
+                raise ValueError(f"{self.fail} failed")
+            return ""
+        patch.object(common, "run_command", side_effect=run).start()
+        patch.object(common.subprocess, "run").start()
+        self.timer = common.Timer("example", "example cleanup",
+                                  Path("/mnt/pool/attic-config/tweaks/example/tweak.py"))
+
+    def test_units_never_catch_up_missed_runs(self):
+        """No Persistent timer, so boot and install never trigger an immediate cleanup."""
+        units = self.timer.render("Sun *-*-* 04:00:00")
+        timer = units[self.units / "attic-example.timer"].decode()
+        service = units[self.units / "attic-example.service"].decode()
+        self.assertIn("OnCalendar=Sun *-*-* 04:00:00\n", timer)
+        self.assertIn("Persistent=false\n", timer)
+        self.assertIn("ExecStart=/usr/bin/python3 -B /mnt/pool/attic-config/tweaks/example/tweak.py run\n",
+                      service)
+        self.assertIn("Type=oneshot\n", service)
+
+    def test_install_starts_only_the_timer(self):
+        """The cleanup service itself is never started by install or boot."""
+        self.timer.install("weekly")
+        self.assertTrue((self.units / "attic-example.timer").exists())
+        self.assertIn(("/usr/bin/systemctl", "restart", "attic-example.timer"), self.calls)
+        self.assertFalse(any("attic-example.service" in call for call in self.calls))
+
+    def test_install_is_repeatable(self):
+        self.timer.install("weekly")
+        self.timer.install("daily")
+        self.assertIn("OnCalendar=daily", (self.units / "attic-example.timer").read_text())
+
+    def test_rejected_schedule_writes_nothing(self):
+        self.fail = "calendar"
+        with self.assertRaisesRegex(ValueError, "rejects schedule"):
+            self.timer.install("never ever")
+        self.assertEqual(list(self.units.iterdir()), [])
+
+    def test_failed_start_restores_previous_units(self):
+        self.timer.install("weekly")
+        self.fail = "restart"
+        with self.assertRaises(ValueError):
+            self.timer.install("daily")
+        self.assertIn("OnCalendar=weekly", (self.units / "attic-example.timer").read_text())
+
+    def test_unmanaged_unit_is_not_replaced(self):
+        (self.units / "attic-example.timer").write_text("[Timer]\n")
+        with self.assertRaisesRegex(ValueError, "unmanaged"):
+            self.timer.install("weekly")
+        self.assertEqual((self.units / "attic-example.timer").read_text(), "[Timer]\n")
+
+    def test_uninstall_removes_units_and_repeats(self):
+        self.timer.install("weekly")
+        self.timer.uninstall()
+        self.timer.uninstall()
+        self.assertEqual(list(self.units.iterdir()), [])
+
+    def test_schedule_validation(self):
+        common.validate_schedule({"schedule": "Sun *-*-* 04:00:00"})
+        for value in ("", "weekly\nExecStart=/bin/sh", 7, "a;b"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                common.validate_schedule({"schedule": value})
+
+
+class MaintenanceTests(unittest.TestCase):
+    """Cleanup runs only when the middleware confirms apps and Docker are idle."""
+
+    def blocker(self, docker="RUNNING", jobs=(), apps=(), error=None):
+        answers = {"docker.status": {"status": docker}, "core.get_jobs": list(jobs),
+                   "app.query": list(apps)}
+
+        def midclt(method, *args, timeout=60):
+            if error:
+                raise error
+            return answers[method]
+        with patch.object(common, "midclt", side_effect=midclt):
+            return common.maintenance_blocker()
+
+    def test_idle_system_allows_cleanup(self):
+        self.assertIsNone(self.blocker(jobs=[{"method": "pool.scrub", "state": "RUNNING"}],
+                                       apps=[{"name": "plex", "state": "RUNNING"}]))
+
+    def test_app_jobs_block_cleanup(self):
+        for method in ("app.upgrade", "app.rollback", "docker.update", "update.update"):
+            with self.subTest(method=method):
+                self.assertIn(method, self.blocker(jobs=[{"method": method, "state": "RUNNING"}]))
+
+    def test_deploying_app_blocks_cleanup(self):
+        self.assertIn("plex", self.blocker(apps=[{"name": "plex", "state": "DEPLOYING"}]))
+
+    def test_stopped_docker_blocks_cleanup(self):
+        self.assertIn("STOPPED", self.blocker(docker="STOPPED"))
+
+    def test_unknown_state_is_an_error_not_a_pass(self):
+        with self.assertRaisesRegex(ValueError, "cannot confirm"):
+            self.blocker(error=ValueError("midclt failed"))

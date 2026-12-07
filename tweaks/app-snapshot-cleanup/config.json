@@ -1,0 +1,6 @@
+{
+  "schedule": "Sun *-*-* 04:30:00",
+  "max_age_days": 30,
+  "keep": 3,
+  "delete": false
+}

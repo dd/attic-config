@@ -37,12 +37,21 @@ sudo ./attic avahi-recovery install
 | `status` | Показать, какие твики включены и работают |
 | `update` | Скачать обновления из Git и применить их |
 | `boot` | Применить все включённые твики (это и вызывает Post Init) |
-| `NAME install` | Установить и включить твик |
-| `NAME uninstall` | Выключить и удалить твик |
-| `NAME config` | Редактировать настройки твика |
-| `NAME apply` | Применить изменённые настройки или код |
-| `NAME status` | Показать состояние твика |
-| `NAME --help` | Справка твика, в том числе его собственные команды |
+
+
+### Tweak commands
+
+`NAME` — имя твика из `attic list`.
+
+| Command | Effect | In every tweak |
+| --- | --- | --- |
+| `NAME install` | Установить и включить твик | Да |
+| `NAME uninstall` | Выключить и удалить твик | Да |
+| `NAME config` | Редактировать настройки твика | Да |
+| `NAME apply` | Применить изменённые настройки или код | Да |
+| `NAME status` | Показать состояние твика | Да |
+| `NAME --help` | Справка твика, в том числе его собственные команды | Да |
+| `NAME run [--dry-run]` | Выполнить основной скрипт твика сейчас; с `--dry-run` только показать, что было бы сделано | Нет: `docker-cleanup`, `app-snapshot-cleanup`, `ugreen-leds` (без `--dry-run`) |
 
 `list`, `status` и справка работают без `sudo`, остальное требует root на NAS.
 
@@ -51,7 +60,9 @@ sudo ./attic avahi-recovery install
 
 | Tweak | Purpose |
 | --- | --- |
+| [app-snapshot-cleanup](tweaks/app-snapshot-cleanup/README.md) | Еженедельная очистка старых снапшотов обновлений приложений; по умолчанию только отчёт |
 | [avahi-recovery](tweaks/avahi-recovery/README.md) | Ограниченный автоматический перезапуск Avahi после падения |
+| [docker-cleanup](tweaks/docker-cleanup/README.md) | Еженедельное удаление неиспользуемых Docker-образов старше 30 дней |
 | [ugreen-leds](tweaks/ugreen-leds/README.md) | Индикаторы активности и состояния дисков UGREEN без модуля ядра |
 
 Настройки по умолчанию лежат в `tweaks/NAME/config.json`, а изменённые через `NAME config` значения — в `local/config/NAME.json`. Список включённых твиков хранится в `local/enabled.json`. `local/` не входит в Git, поэтому обновление не затрагивает настройки.
