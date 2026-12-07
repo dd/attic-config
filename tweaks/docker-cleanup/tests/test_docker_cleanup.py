@@ -35,6 +35,7 @@ class FakeDocker:
             "sha256:stopped": ("2025-01-01T00:00:00Z", 100, "stopped:old"),
             "sha256:old": ("2025-06-01T10:00:00.5+02:00", 5_000_000, "nginx:1.25"),
             "sha256:new": ("2026-12-01T00:00:00Z", 100, "nginx:1.27"),
+            "sha256:dangling": ("2024-01-01T00:00:00Z", 100, ""),
         }
 
     def __call__(self, *args, timeout=120):
@@ -46,7 +47,7 @@ class FakeDocker:
         if args[:2] == ("image", "ls"):
             return "\n".join(self.images) + "\n"
         if args[:2] == ("image", "inspect"):
-            return "".join(f"{key}|{created}|{size}|{tags}\n"
+            return "".join(f"{key}|{created}|{size}|{json.dumps([tags] if tags else None)}\n"
                            for key, (created, size, tags) in self.images.items())
         if args[:2] == ("image", "prune"):
             return PRUNE_OUTPUT
@@ -90,7 +91,7 @@ class RunTests(unittest.TestCase):
     def test_candidates_skip_images_of_any_container_and_new_images(self):
         """Running and stopped containers keep their images; age uses the image date."""
         images = cleanup.candidates(30, now=NOW)
-        self.assertEqual([image["id"] for image in images], ["sha256:old"])
+        self.assertEqual([image["id"] for image in images], ["sha256:old", "sha256:dangling"])
 
     def test_dry_run_lists_and_removes_nothing(self):
         text = self.run_tweak(dry_run=True)

@@ -3,6 +3,7 @@
 
 import argparse
 from datetime import datetime, timedelta, timezone
+import json
 import os
 from pathlib import Path
 import re
@@ -65,9 +66,10 @@ def candidates(max_age_days, now=None):
     if not images:
         return result
     output = docker("image", "inspect", "--format",
-                    '{{.Id}}|{{.Created}}|{{.Size}}|{{join .RepoTags ","}}', *sorted(set(images)))
+                    "{{.Id}}|{{.Created}}|{{.Size}}|{{json .RepoTags}}", *sorted(set(images)))
     for line in output.splitlines():
         image, created, size, tags = line.split("|", 3)
+        tags = ",".join(json.loads(tags) or [])
         if image in used or now - parse_created(created) < timedelta(days=max_age_days):
             continue
         result.append({"id": image, "created": created[:10], "size": int(size),
