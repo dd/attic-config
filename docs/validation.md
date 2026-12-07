@@ -19,6 +19,7 @@ systemd и middleware TrueNAS в тестах заменены mock-объект
 - `avahi-recovery install`, после него status показывает `installed; Avahi=active; result=success; restarts=0`. Значит, drop-in применился и systemd видит `Restart=on-failure`.
 - После перезагрузки status снова показывает `installed`, то есть задание Post Init `attic boot` восстанавливает твик.
 - `ugreen-leds install` на DXP6800 Pro определил модель по DMI, нашёл шину `/dev/i2c-0`, probe контроллера прошёл. Слоты 1=sdb, 2=sdd, 3=sdc, 6=sda совпали с корзинами, проверено через `dd` по каждому диску пула и простаивающему диску в слоте 6. Индикаторы питания, сети и активности дисков работают.
+- `app-snapshot-cleanup run --dry-run` (2026-12-07): пул приложений `nvme1tb-system/ix-apps` найден через `docker.config`, запрос снапшотов через `midclt` работает. Найдено 360 снапшотов обновлений, у каждого приложения оставлены 3 новых и все моложе 30 дней, к удалению 274 (около 14,8 ГБ). Снапшотов `ix-app-upgrade-*` нет.
 
 
 ## Pending on TrueNAS
@@ -48,7 +49,5 @@ Docker cleanup
 
 App snapshot cleanup
 
-- `run --dry-run` на attic: найдены снапшоты `ix-apps/app_mounts/APP@VERSION`, план совпадает с ожиданием, ручные и периодические снапшоты не попали в отчёт.
-- `midclt call pool.snapshot.query` с фильтром `OR` и `extra.holds` работает и возвращает `properties.creation.rawvalue`.
 - На тестовом приложении: обновить, затем сделать Rollback к версии без снапшота и убедиться, что откат проходит только для конфигурации.
 - Только после этого решать, включать ли `delete`.
