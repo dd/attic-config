@@ -18,6 +18,7 @@ systemd и middleware TrueNAS в тестах заменены mock-объект
 - `list` и `status` без `sudo`.
 - `avahi-recovery install`, после него status показывает `installed; Avahi=active; result=success; restarts=0`. Значит, drop-in применился и systemd видит `Restart=on-failure`.
 - После перезагрузки status снова показывает `installed`, то есть задание Post Init `attic boot` восстанавливает твик.
+- `ugreen-leds install` на DXP6800 Pro определил модель по DMI, нашёл шину `/dev/i2c-0`, probe контроллера прошёл. Слоты 1=sdb, 2=sdd, 3=sdc, 6=sda совпали с корзинами, проверено через `dd` по каждому диску пула и простаивающему диску в слоте 6. Индикаторы питания, сети и активности дисков работают.
 
 
 ## Pending on TrueNAS
@@ -35,7 +36,5 @@ Avahi
 
 UGREEN LEDs
 
-- Проверить, что `install` определяет модель и шину, а probe проходит на реальном контроллере.
-- Сверить маппинг слотов через `status` и `dd` по каждому диску.
 - Убедиться, что мигание не грузит CPU и не мешает другим устройствам на SMBus (датчики, SPD).
 - Проверить восстановление после перезагрузки и красный цвет при `zpool offline`.
